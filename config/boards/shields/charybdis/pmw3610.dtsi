@@ -64,17 +64,34 @@
         spi-max-frequency = <2000000>;
         irq-gpios = <R_PAD_TB_IRQ (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
 
-        /* DIAGNOSTIC (2026-07-28, TEMPORARY — revert after the hang test):
-         * Force the sensor permanently awake (never downshift to REST), so its
-         * SPI clock is always on. Tests the leading hang hypothesis: a rest->wake
-         * motion read issued while the sensor's SPI clock is still gated returns
-         * stale data and never clears the level-triggered MOTION line -> ISR-level
-         * storm the work-queue backoff fix can't see (no counters logged). If the
-         * hang STOPS with this set, that path is confirmed; if it persists, the
-         * trackball is cleared and the culprit is elsewhere (build the
-         * zero-latency WDT PC capture next). Boot log will show
-         * "Set performance register (reg value 0xf.)" / "enable performance mode"
-         * as confirmation it is active. Costs battery (never sleeps) — debug only. */
+        /* Keep the sensor permanently in RUN — never downshift to REST1/2/3.
+         *
+         * HISTORY: this was added 2026-07-28 as a TEMPORARY probe for the hang
+         * (rest->wake motion read on a still-gated SPI clock -> stale data ->
+         * level-triggered MOTION never clears -> ISR storm). That investigation
+         * is CLOSED: the hang was a PCB fault and swapping the boards fixed it.
+         * The flag is therefore no longer a diagnostic.
+         *
+         * It stays on for a DIFFERENT and deliberate reason: latency. Downshift
+         * is the other half of "occasionally laggy" — in REST1 the sensor only
+         * samples every REST1_SAMPLE_TIME_MS (40 ms below), so the first motion
+         * after a pause waits up to a full sample period before anything is
+         * reported, and REST2/REST3 are far worse (100 ms / 500 ms). force-awake
+         * makes the first flick as fast as the hundredth.
+         *
+         * COST: the sensor never sleeps. This is the single largest trackball
+         * power draw on the right half, and it is the honest price of the
+         * pause->move responsiveness. To trade it back, delete this line; the
+         * RUN_DOWNSHIFT_TIME_MS=3264 in charybdis_right.conf then keeps it awake
+         * for 3.2 s after the last motion, which covers ordinary pointing and
+         * only costs on the first move after a real idle.
+         *
+         * DO NOT add force-awake-4ms-mode. It halves the RUN sample period to
+         * 4 ms (pmw3610.c:272 -> perf 0x0d), i.e. DOUBLES the report rate into
+         * the same radio, which is the overrun this branch just fixed.
+         *
+         * Boot log confirms with "Set performance register (reg value 0xf.)"
+         * and "enable performance mode". */
         force-awake;
 
         /* Use this value to change the trackball sensitivity */
